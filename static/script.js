@@ -211,7 +211,14 @@ async function submitApproval(approved) {
 
     showWorkflow(data);
     hideApproval();
-    showResult(data.answer, data.thread_id, false);
+
+    // A revision returns a new draft that needs its own review.
+    if (data.requires_approval) {
+      showResult(data.itinerary || data.answer, data.thread_id, true);
+      showApproval(data);
+    } else {
+      showResult(data.answer, data.thread_id, false);
+    }
   } catch (error) {
     showError(error.message);
   } finally {

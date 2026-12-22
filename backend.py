@@ -95,6 +95,11 @@ def _json_from_llm(text: str) -> dict[str, Any]:
     return json.loads(text[start : end + 1])
 
 
+# The itinerary is the main deliverable, so later prompts get (nearly) all of it.
+# Cutting it to the default length would drop the last days of longer trips.
+ITINERARY_CONTEXT_CHARS = 5000
+
+
 def _truncate(text, max_chars: int = 600) -> str:
     """
     Shorten a previous agent's output before re-feeding it into the next
@@ -497,8 +502,25 @@ If exact live prices are unavailable, clearly label estimates as approximate.
 # Itinerary Agent - original behavior extended with selected results
 # =========================
 def itinerary_agent(state: TravelState):
+    # After a "request revision" the graph comes back here with the previous
+    # draft and the user's feedback, so revise that draft instead of starting over.
+    feedback = state.get("human_feedback", "")
+    if feedback and state.get("itinerary"):
+        task = f"""
+Revise the draft itinerary below using the user's feedback.
+Apply every requested change and keep the parts the user did not mention.
+
+User Feedback:
+{feedback}
+
+Current Draft:
+{_truncate(state["itinerary"], max_chars=ITINERARY_CONTEXT_CHARS)}
+"""
+    else:
+        task = "Create a complete travel itinerary."
+
     prompt = f"""
-Create a complete travel itinerary.
+{task}
 
 User Query:
 {state['user_query']}
@@ -572,24 +594,14 @@ def human_approval_agent(state: TravelState):
 
 
 # =========================
-# Final Response Agent - original format kept, HITL feedback added
+# Final Response Agent - runs only after the draft is approved
 # =========================
 def final_agent(state: TravelState):
-    if state.get("approved", False):
-        review_instruction = (
-            "The user approved the draft. Preserve its decisions while polishing it."
-        )
-    else:
-        review_instruction = f"""
-The user requested a revision. Apply this feedback carefully:
-{state.get('human_feedback', '') or 'Improve the draft before finalizing it.'}
-"""
-
     final_prompt = f"""
 Generate the final travel response for the user.
 
 Human Review:
-{review_instruction}
+The user approved the draft. Preserve its decisions while polishing it.
 
 User Request:
 {state['user_query']}
@@ -610,7 +622,7 @@ Budget Analysis:
 {_truncate(state.get('budget_results', ''))}
 
 Draft Itinerary:
-{_truncate(state.get('itinerary', ''), max_chars=1500)}
+{_truncate(state.get('itinerary', ''), max_chars=ITINERARY_CONTEXT_CHARS)}
 
 Format the final answer beautifully using these sections:
 1. Trip Summary
@@ -626,7 +638,6 @@ Important:
 - Mention that live flight APIs may not provide ticket prices when pricing is unavailable.
 - Include weather-based travel advice.
 - Keep the response useful for real travel planning.
-- Incorporate the human feedback when revision was requested.
 """
 
     response = invoke_llm(
@@ -669,6 +680,11 @@ def route_from_supervisor(state: TravelState) -> str:
 
     selected = _selected_agents(state)
     return selected[0] if selected else "itinerary_agent"
+
+
+def route_after_review(state: TravelState) -> str:
+    """Finish when approved, otherwise redraft with the user's feedback."""
+    return "final_agent" if state.get("approved", False) else "itinerary_agent"
 
 
 def route_after_agent(current_agent: str):
@@ -717,7 +733,11 @@ graph.add_conditional_edges(
 )
 
 graph.add_edge("itinerary_agent", "human_approval")
-graph.add_edge("human_approval", "final_agent")
+graph.add_conditional_edges(
+    "human_approval",
+    route_after_review,
+    {"final_agent": "final_agent", "itinerary_agent": "itinerary_agent"},
+)
 graph.add_edge("final_agent", END)
 graph.add_edge("guardrail_blocked", END)
 
