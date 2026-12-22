@@ -3,8 +3,8 @@ import operator
 import uuid
 import asyncio
 import json
-import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.types import Command, interrupt
@@ -744,13 +744,25 @@ graph.add_edge("guardrail_blocked", END)
 # =========================
 # PostgreSQL Checkpointer - original persistence kept
 # =========================
-DATABASE_URL = get_database_url()
-_conn = psycopg.connect(
-    DATABASE_URL,
-    autocommit=True,
-    row_factory=dict_row,
+# Hosted databases such as Neon close idle connections. A single long-lived
+# connection would then fail every request until the app is restarted, so use a
+# pool that checks each connection before handing it out and reconnects.
+_pool = ConnectionPool(
+    get_database_url(),
+    min_size=1,
+    max_size=5,
+    check=ConnectionPool.check_connection,
+    kwargs={
+        "autocommit": True,
+        "row_factory": dict_row,
+        # Required when connecting through a transaction pooler (PgBouncer).
+        "prepare_threshold": None,
+    },
+    open=True,
 )
-checkpointer = PostgresSaver(_conn)
+_pool.wait(timeout=30)
+
+checkpointer = PostgresSaver(_pool)
 checkpointer.setup()
 
 travel_graph = graph.compile(checkpointer=checkpointer)
