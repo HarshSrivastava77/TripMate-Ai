@@ -6,9 +6,9 @@ TripMate AI is a multi-agent travel-planning system built with **LangGraph** and
 
 - **Supervisor-driven routing** — dynamically selects which specialist agents a request actually needs (flight, hotel, weather, budget)
 - **Input guardrails** — blocks off-topic or harmful requests before any specialist runs
-- **Human-in-the-loop approval** — review the AI-generated draft itinerary, approve it or send it back with feedback
-- **Live data via MCP** — flight/airport data (AviationStack), hotel search (Tavily), weather (OpenWeather), each wired up as an MCP server/tool
-- **Resilient by design** — automatic fallback API keys per service, and token-usage trimming to stay within LLM rate limits
+- **Human-in-the-loop approval** — approve the draft itinerary or send it back with feedback, as many times as needed
+- **Live data via MCP** — airport data (AviationStack), hotel search (Tavily), weather (OpenWeather), each wired up as an MCP server/tool
+- **Resilient by design** — automatic fallback API keys per service, database reconnects, and token-usage trimming to stay within LLM rate limits
 - **Persistent conversations** — LangGraph's Postgres checkpointer keeps each planning thread resumable
 
 ## How it works
@@ -53,21 +53,23 @@ The Supervisor decides which of the four specialist agents a given request needs
 | `mcp_client.py` | MCP client setup and helper functions (Tavily, AviationStack, weather) |
 | `custom_weather_mcp_server.py` | Local MCP server wrapping the OpenWeather API |
 | `templates/`, `static/` | Frontend UI (HTML, JS, CSS) |
+| `tests/` | Workflow and API tests |
 | `Dockerfile` | Container build for deployment |
+| `demo.excalidraw` | Architecture sketches of each build stage (open at [excalidraw.com](https://excalidraw.com)) |
 
 ## Prerequisites
 
-- Python 3.10+
+- Python 3.11–3.13 (some pinned packages have no builds for newer versions)
 - Git
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) (provides `uvx`, needed for the AviationStack MCP server)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (provides `uvx`, needed for the AviationStack MCP server; it fetches Python 3.13 for that server if you do not have it)
 - A PostgreSQL database (any free tier works — e.g. [Neon](https://neon.tech))
 - Free API keys: [Groq](https://console.groq.com), [Tavily](https://tavily.com), [AviationStack](https://aviationstack.com), [OpenWeather](https://openweathermap.org/api)
 
 ## Setup
 
 ```bash
-git clone https://github.com/<your-username>/<your-repo>.git
-cd <your-repo>
+git clone https://github.com/HarshSrivastava77/TripMate-Ai.git
+cd TripMate-Ai
 
 python -m venv .venv
 
@@ -127,7 +129,7 @@ All configuration lives in `.env` — see `.env.example` for the full template. 
   }
   ```
 
-- `GET /health` — health check
+- `GET /health` — health check (confirms the app is running; it does not test the API keys)
 
 ## Deployment
 
@@ -136,11 +138,23 @@ docker build -t tripmate-ai .
 docker run -p 8000:8000 --env-file .env tripmate-ai
 ```
 
+The container listens on `PORT` (default `8000`), so it also runs on hosts such as
+Render: create a Docker web service from this repository and add the variables from
+`.env.example`. Anyone with the link can spend your API quota, so share it carefully.
+
 ## Development notes
 
 - Blocking agent calls run in a FastAPI threadpool (`run_in_threadpool`) rather than the main event loop, so async MCP calls made from inside synchronous agent functions work cleanly.
 - MCP tool results are normalized to plain text right where they're fetched, so every agent and prompt downstream can treat them as ordinary strings.
-- No automated tests yet — use the web UI or call the API endpoints directly to verify changes.
+- Run the tests with a local Postgres; the LLM and MCP servers are faked, so no API keys are needed:
+
+  ```bash
+  pip install -r requirements-dev.txt
+  docker run -d --name tripmate-test-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
+  pytest
+  ```
+
+  Set `TEST_DATABASE_URL` to use a different database. Do not point it at a shared one: a test drops its open connections.
 
 ## Contributing
 
@@ -149,3 +163,7 @@ Issues and pull requests are welcome — bug fixes, documentation improvements, 
 ## License
 
 Apache-2.0 — see [`LICENSE`](./LICENSE).
+
+## Author
+
+**Harsh Srivastava** — [@HarshSrivastava77](https://github.com/HarshSrivastava77)
