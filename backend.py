@@ -603,6 +603,23 @@ def human_approval_agent(state: TravelState):
 # =========================
 # Final Response Agent - runs only after the draft is approved
 # =========================
+def _final_sections(selected_agents: list[str]) -> str:
+    """Number the answer sections, skipping specialists that did not run."""
+    sections = [
+        ("Trip Summary", None),
+        ("Flight Information", "flight_agent"),
+        ("Hotel Suggestions", "hotel_agent"),
+        ("Weather Information", "weather_agent"),
+        ("Day-by-Day Itinerary", None),
+        ("Estimated Budget", "budget_agent"),
+        ("Final Recommendations", None),
+    ]
+    titles = [
+        title for title, agent in sections if agent is None or agent in selected_agents
+    ]
+    return "\n".join(f"{index}. {title}" for index, title in enumerate(titles, 1))
+
+
 def final_agent(state: TravelState):
     final_prompt = f"""
 Generate the final travel response for the user.
@@ -632,18 +649,12 @@ Draft Itinerary:
 {_truncate(state.get('itinerary', ''), max_chars=ITINERARY_CONTEXT_CHARS)}
 
 Format the final answer beautifully using these sections:
-1. Trip Summary
-2. Flight Information
-3. Hotel Suggestions
-4. Weather Information
-5. Day-by-Day Itinerary
-6. Estimated Budget
-7. Final Recommendations
+{_final_sections(state.get('selected_agents', []))}
 
 Important:
 - Be clear and practical.
-- Mention that live flight APIs may not provide ticket prices when pricing is unavailable.
-- Include weather-based travel advice.
+- If flights are included, mention that ticket prices are estimates, not live fares.
+- Do not invent details for a section that has no data.
 - Keep the response useful for real travel planning.
 """
 
