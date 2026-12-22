@@ -48,8 +48,9 @@ function hideError() {
 }
 
 function renderMarkdown(element, markdown) {
-  if (typeof marked !== "undefined") {
-    element.innerHTML = marked.parse(markdown || "");
+  // Results include text from web searches, so sanitize before inserting HTML.
+  if (typeof marked !== "undefined" && typeof DOMPurify !== "undefined") {
+    element.innerHTML = DOMPurify.sanitize(marked.parse(markdown || ""));
   } else {
     element.innerText = markdown || "";
   }
