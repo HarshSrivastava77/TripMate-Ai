@@ -98,6 +98,16 @@ def get_database_url() -> str:
             "Please add your PostgreSQL connection string to .env"
         )
 
+    # Do not echo the value here: it contains the database password.
+    if (
+        not database_url.startswith(("postgresql://", "postgres://"))
+        or database_url.count("://") != 1
+    ):
+        raise ValueError(
+            "DATABASE_URL is not a valid connection string. It must start with "
+            "postgresql:// exactly once and have no quotes around it."
+        )
+
     if "sslmode=" not in database_url:
         separator = "&" if "?" in database_url else "?"
         database_url = f"{database_url}{separator}sslmode=require"
