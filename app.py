@@ -9,7 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from backend import run_travel_agent, resume_travel_agent
+from backend import resume_travel_agent, run_travel_agent
+from config import redact
 
 # backend.py's agent functions are synchronous and internally call
 # asyncio.run() to reach the MCP servers. Running them directly inside an
@@ -50,6 +51,29 @@ class ApprovalRequest(BaseModel):
     feedback: str = ""
 
 
+def _error_response(exc: Exception) -> JSONResponse:
+    """Log the details on the server and return a message safe for the browser."""
+    print(redact("".join(traceback.format_exception(exc))), flush=True)
+
+    if getattr(exc, "status_code", None) == 429:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "success": False,
+                "error": "The AI provider is rate-limiting requests. "
+                "Please wait a minute and try again.",
+            },
+        )
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "success": False,
+            "error": "Something went wrong while planning your trip. Please try again.",
+        },
+    )
+
+
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
     return templates.TemplateResponse(
@@ -87,16 +111,7 @@ async def travel_planner(request_data: TravelRequest):
         )
 
     except Exception as exc:
-        print("ERROR:", exc)
-        traceback.print_exc()
-
-        return JSONResponse(
-            status_code=500,
-            content={
-                "success": False,
-                "error": str(exc),
-            },
-        )
+        return _error_response(exc)
 
 
 @app.post("/api/travel/approve")
@@ -126,16 +141,7 @@ async def approve_travel_plan(request_data: ApprovalRequest):
         )
 
     except Exception as exc:
-        print("APPROVAL ERROR:", exc)
-        traceback.print_exc()
-
-        return JSONResponse(
-            status_code=500,
-            content={
-                "success": False,
-                "error": str(exc),
-            },
-        )
+        return _error_response(exc)
 
 
 @app.get("/health")

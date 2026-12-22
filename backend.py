@@ -15,7 +15,7 @@ from langchain_core.messages import (
     SystemMessage,
 )
 
-from config import invoke_llm, get_database_url
+from config import get_database_url, invoke_llm, redact
 from mcp_client import (
     tavily_mcp_search,
     aviation_mcp_call,
@@ -171,7 +171,7 @@ User request:
         guardrail_reason = str(guardrail_result.get("reason", "")).strip()
         llm_calls += 1
     except Exception as exc:
-        print(f"Guardrail fallback used: {exc}")
+        print(f"Guardrail fallback used: {redact(exc)}")
         allowed = True
         guardrail_reason = "Guardrail validation fallback allowed the request."
 
@@ -245,7 +245,7 @@ User request:
         reasoning = str(parsed.get("reasoning", "")).strip()
         llm_calls += 1
     except Exception as exc:
-        print(f"Supervisor fallback used: {exc}")
+        print(f"Supervisor fallback used: {redact(exc)}")
         # Original workflow behavior is preserved as the fallback.
         selected_agents = AGENT_ORDER.copy()
         constraints = _empty_constraints()
@@ -354,7 +354,14 @@ def flight_agent(state: TravelState):
         )
         flight_data = response.content
     except Exception as exc:
-        flight_data = f"Flight information unavailable: {exc}"
+        print(
+            f"FLIGHT AGENT ERROR: {type(exc).__name__}: {redact(exc)}",
+            flush=True,
+        )
+        flight_data = (
+            "Live flight information is temporarily unavailable. "
+            "Check an airline or booking site for current options."
+        )
 
     return {
         "flight_results": flight_data,
@@ -380,7 +387,7 @@ def hotel_agent(state: TravelState):
     except Exception as exc:
         print(
             f"HOTEL AGENT MCP ERROR: "
-            f"{type(exc).__name__}: {exc}",
+            f"{type(exc).__name__}: {redact(exc)}",
             flush=True,
         )
 
@@ -432,7 +439,7 @@ Forecast:
     except Exception as exc:
         print(
             f"WEATHER AGENT MCP ERROR: "
-            f"{type(exc).__name__}: {exc}",
+            f"{type(exc).__name__}: {redact(exc)}",
             flush=True,
         )
 

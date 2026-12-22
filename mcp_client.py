@@ -14,6 +14,7 @@ from config import (
     OPENWEATHER_API_KEY,
     OPENWEATHER_API_KEY_FALLBACK,
     invoke_llm,
+    redact,
 )
 
 WEATHER_SERVER_PATH = BASE_DIR / "custom_weather_mcp_server.py"
@@ -264,7 +265,7 @@ async def _call_with_fallback(
             raise
 
         print(
-            f"{server_name} call failed ({type(exc).__name__}: {exc}). "
+            f"{server_name} call failed ({type(exc).__name__}: {redact(exc)}). "
             f"Retrying once with the {server_name} fallback key..."
         )
         tool = await _get_server_tool(server_name, tool_name, use_fallback=True)
@@ -309,7 +310,7 @@ async def get_all_tools() -> None:
         except Exception as exc:
             print(
                 f"{server_name}: FAILED -> "
-                f"{type(exc).__name__}: {exc}"
+                f"{type(exc).__name__}: {redact(exc)}"
             )
 
 

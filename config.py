@@ -60,6 +60,35 @@ OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY")
 OPENWEATHER_API_KEY_FALLBACK = os.getenv("OPENWEATHER_API_KEY_FALLBACK")
 
 
+_SECRETS = [
+    value
+    for value in (
+        GROQ_API_KEY,
+        GROQ_API_KEY_FALLBACK,
+        TAVILY_API_KEY,
+        TAVILY_API_KEY_FALLBACK,
+        AVIATION_STACK_API_KEY,
+        AVIATION_STACK_API_KEY_FALLBACK,
+        OPENWEATHER_API_KEY,
+        OPENWEATHER_API_KEY_FALLBACK,
+        os.getenv("DATABASE_URL"),
+    )
+    if value
+]
+
+
+def redact(value: object) -> str:
+    """Remove configured secrets from text before it is logged.
+
+    Some API keys travel in the request URL (Tavily, OpenWeather), and HTTP
+    client errors include that URL in their message.
+    """
+    text = str(value)
+    for secret in _SECRETS:
+        text = text.replace(secret, "[redacted]")
+    return text
+
+
 def get_database_url() -> str:
     database_url = os.getenv("DATABASE_URL")
 
@@ -124,7 +153,7 @@ def invoke_llm(messages):
             raise
 
         print(
-            f"GROQ_API_KEY call failed ({type(exc).__name__}: {exc}). "
+            f"GROQ_API_KEY call failed ({type(exc).__name__}: {redact(exc)}). "
             "Retrying once with GROQ_API_KEY_FALLBACK..."
         )
         return _fallback_llm.invoke(messages)
