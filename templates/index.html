@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TripMate AI</title>
+  <title>TripMate AI — Multi-Agent Travel Planner</title>
+  <meta name="description" content="Plan trips with AI agents for flights, hotels, weather and budget, and approve the draft before the final itinerary.">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -16,7 +17,7 @@
   <main class="app-container">
     <section class="hero-section">
       <div class="badge">
-        ✈️ TripMate AI — LangGraph, MCP, Supervisor, Guardrails & HITL
+        ✈️ TripMate AI — LangGraph, MCP, Supervisor, Guardrails &amp; HITL
       </div>
       <h1>Plan Your Perfect Trip with AI</h1>
       <p>
@@ -30,7 +31,7 @@
         <div>
           <h2>Where do you want to go?</h2>
           <p>
-            Example: Plan a complete 7 days Japan trip from Bangladesh under 2 lakhs.
+            Example: Plan a 7-day Japan trip from Delhi for 2 people under ₹3 lakh.
           </p>
         </div>
         <div class="status-pill">
@@ -42,7 +43,7 @@
       <div class="input-area">
         <textarea
           id="userInput"
-          placeholder="Plan a complete 7 days Japan trip including flights, hotels and sightseeing under 2 lakhs..."
+          placeholder="Plan a 7-day Japan trip from Delhi for 2 people, including flights, hotels and sightseeing, under ₹3 lakh..."
         ></textarea>
         <button id="sendBtn" onclick="sendMessage()">
           <span id="btnText">Generate Draft</span>
@@ -51,17 +52,17 @@
       </div>
 
       <div class="quick-prompts">
-        <button onclick="setPrompt('Plan a complete 7 days Japan trip from Bangladesh including flights, hotels and sightseeing under 2 lakhs.')">
+        <button onclick="setPrompt('Plan a 7-day Japan trip from Delhi for 2 people, including flights, hotels and sightseeing, under ₹3 lakh.')">
           Japan Trip
         </button>
-        <button onclick="setPrompt('Plan a 5 days Dubai trip from Dhaka with flights, hotels and sightseeing.')">
+        <button onclick="setPrompt('Plan a 5-day Dubai trip from Mumbai with flights, hotels and sightseeing.')">
           Dubai Trip
         </button>
-        <button onclick="setPrompt('Plan a 7 days Thailand trip from Bangladesh with budget hotels and sightseeing.')">
-          Thailand Trip
+        <button onclick="setPrompt('Plan a 3-day Goa trip from Delhi for 2 people under ₹40,000 with budget hotels and sightseeing.')">
+          Goa Trip
         </button>
-        <button onclick="setPrompt('Give me all country flight info.')">
-          Global Flights
+        <button onclick="setPrompt('Which airlines fly from Delhi to Singapore, and how long does it take?')">
+          Flights Only
         </button>
       </div>
     </section>
@@ -113,7 +114,7 @@
 
         <div class="approval-actions">
           <button id="approveBtn" class="approve-btn" onclick="submitApproval(true)">
-            Approve & Generate Final
+            Approve &amp; Generate Final
           </button>
           <button id="reviseBtn" class="revise-btn" onclick="submitApproval(false)">
             Revise Using Feedback
