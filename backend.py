@@ -290,61 +290,58 @@ User Query:
 Airport Information:
 {airport_data}
 
-Airline Information:
-{airline_data}
-
 Generate:
 1. Likely departure airport
 2. Likely arrival airport
-3. Airlines serving this route
+3. Airlines that commonly serve this route
 4. Typical flight duration
 5. Estimated airfare range
 6. Peak season pricing warning
 7. Booking advice
 
-Return concise travel guidance.
+Return concise travel guidance. Airlines, durations, and fares are not live data,
+so label them as approximate and tell the traveler to confirm before booking.
 """
+
+AIRPORT_DATA_UNAVAILABLE = (
+    "Live airport data is unavailable. Use general knowledge instead."
+)
+
+
+def _airport_data(constraints: dict[str, Any]) -> str:
+    """Look up airports for the trip's origin and destination."""
+    places = [
+        str(constraints.get(key) or "").strip() for key in ("origin", "destination")
+    ]
+    results = []
+
+    for place in filter(None, places):
+        airports = asyncio.run(
+            aviation_mcp_call("list_airports", {"search": place, "limit": 5})
+        )
+        # AviationStack's free plan answers with a normal (non-error) response
+        # saying the endpoint is restricted, so it has to be detected here.
+        if "function_access_restricted" in airports:
+            return AIRPORT_DATA_UNAVAILABLE
+        results.append(f"{place}:\n{airports[:1500]}")
+
+    return "\n\n".join(results) or AIRPORT_DATA_UNAVAILABLE
 
 
 def flight_agent(state: TravelState):
-    print("\nINSIDE FLIGHT AGENT\n")
     query = state["user_query"]
 
     try:
-        airports = asyncio.run(aviation_mcp_call("list_airports"))
-        airlines = asyncio.run(aviation_mcp_call("list_airlines"))
-
-        print("\nAIRPORTS:", airports)
-        print("\nAIRLINES:", airlines)
-
-        # AviationStack's free plan returns a normal (non-error) response
-        # that itself says the endpoint isn't included in that plan - it
-        # doesn't raise an exception, so the except block below never
-        # triggers for this case. Detect it explicitly and fall back to
-        # letting the model answer from general knowledge instead of
-        # feeding it a raw "function_access_restricted" error string.
-        aviation_unavailable = "function_access_restricted" in airports or (
-            "function_access_restricted" in airlines
+        airport_data = _airport_data(state.get("trip_constraints", {}))
+    except Exception as exc:
+        print(
+            f"FLIGHT AGENT MCP ERROR: {type(exc).__name__}: {redact(exc)}",
+            flush=True,
         )
+        airport_data = AIRPORT_DATA_UNAVAILABLE
 
-        if aviation_unavailable:
-            airport_data = (
-                "Live airport data is unavailable on the current "
-                "AviationStack plan. Use general knowledge instead."
-            )
-            airline_data = (
-                "Live airline data is unavailable on the current "
-                "AviationStack plan. Use general knowledge instead."
-            )
-        else:
-            airport_data = airports[:3000]
-            airline_data = airlines[:3000]
-
-        prompt = FLIGHT_AGENT_PROMPT.format(
-            query=query,
-            airport_data=airport_data,
-            airline_data=airline_data,
-        )
+    try:
+        prompt = FLIGHT_AGENT_PROMPT.format(query=query, airport_data=airport_data)
 
         response = invoke_llm(
             [
@@ -405,9 +402,6 @@ def hotel_agent(state: TravelState):
                 content="Hotel information processed."
             )
         ],
-        "llm_calls": (
-            state.get("llm_calls", 0) + 1
-        ),
     }
 
 
@@ -415,11 +409,16 @@ def hotel_agent(state: TravelState):
 # Weather Agent - original behavior kept
 # =========================
 def weather_agent(state: TravelState):
-    city = extract_destination(
-        state["user_query"]
-    )
+    # The supervisor has usually extracted the destination already; only spend
+    # another LLM call when it did not.
+    city = str(state.get("trip_constraints", {}).get("destination") or "").strip()
+    llm_calls = state.get("llm_calls", 0)
 
     try:
+        if not city:
+            city = extract_destination(state["user_query"])
+            llm_calls += 1
+
         weather_data = asyncio.run(
             weather_mcp_search(city)
         )
@@ -444,7 +443,7 @@ Forecast:
         )
 
         weather_results = (
-            f"Live weather information for {city} "
+            f"Live weather information for {city or 'the destination'} "
             "is temporarily unavailable. Give general "
             "seasonal guidance and advise the traveler "
             "to verify the forecast before departure."
@@ -457,6 +456,7 @@ Forecast:
                 content="Weather information processed."
             )
         ],
+        "llm_calls": llm_calls,
     }
 
 
