@@ -1,7 +1,17 @@
-# Environments
+# Secrets must never be baked into an image
+.env
+.env.*
+
+# Not needed at runtime
+.git
+.github
 .venv
-env/
 venv/
-ENV/
-env.bak/
-venv.bak/
+env/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+tests/
+demo.excalidraw
+README.md
