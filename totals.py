@@ -26,6 +26,23 @@ def clean_text(text: str) -> str:
     return text.replace("\u2011", "-")
 
 
+def indian_format(number: int) -> str:
+    """Format a number with Indian digit grouping, such as 1,70,000."""
+    digits = str(number)
+    head, tail = digits[:-3], digits[-3:]
+    head = re.sub(r"(?<=\d)(?=(\d{2})+$)", ",", head)
+    return f"{head},{tail}" if head else tail
+
+
+def _tidy_amounts(text: str) -> str:
+    """Write every rupee amount the same way: ₹2 19 000 and ₹219,000 as ₹2,19,000."""
+    return re.sub(
+        r"(₹\s*)(\d{1,3}(?:([, ])\d{2,3})(?:\3\d{2,3})*)(?![\d]|[, ]\d)",
+        lambda match: match[1] + indian_format(int(re.sub(r"\D", "", match[2]))),
+        text,
+    )
+
+
 def _cells(line: str) -> list[str]:
     return line.strip().strip("|").split("|")
 
@@ -66,7 +83,7 @@ def _corrected_cell(column: list[str], total: str, rupee_column: bool) -> str:
 
     for match, correct in reversed(list(zip(totals, sums))):
         if _value(match) != correct:
-            total = total[: match.start(1)] + f"{correct:,}" + total[match.end(1) :]
+            total = total[: match.start(1)] + indian_format(correct) + total[match.end(1) :]
     return total
 
 
@@ -100,7 +117,7 @@ def fix_totals(markdown: str) -> str:
     output: list[str] = []
     table: list[str] = []
 
-    for line in [*clean_text(markdown).split("\n"), ""]:
+    for line in [*_tidy_amounts(clean_text(markdown)).split("\n"), ""]:
         if line.lstrip().startswith("|"):
             table.append(line)
             continue

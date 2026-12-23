@@ -108,6 +108,7 @@ def _planning_rules() -> str:
     return f"""
 Accuracy rules:
 - Today is {date.today():%d %B %Y}. Only suggest travel dates after today.
+  Write dates without the day of the week.
 - You have no live flight schedules. Never give flight numbers, departure or
   arrival times, or an exact fare. Name airlines as "commonly serve this route"
   and give approximate durations and fare ranges.
