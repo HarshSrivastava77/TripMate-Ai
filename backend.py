@@ -3,6 +3,7 @@ import operator
 import uuid
 import asyncio
 import json
+from datetime import date
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from langgraph.graph import StateGraph, START, END
@@ -98,6 +99,23 @@ def _json_from_llm(text: str) -> dict[str, Any]:
 # The itinerary is the main deliverable, so later prompts get (nearly) all of it.
 # Cutting it to the default length would drop the last days of longer trips.
 ITINERARY_CONTEXT_CHARS = 5000
+
+
+def _planning_rules() -> str:
+    """Accuracy rules shared by every prompt that writes travel details."""
+    return f"""
+Accuracy rules:
+- Today is {date.today():%d %B %Y}. Only suggest travel dates after today.
+- You have no live flight schedules. Never give flight numbers, departure or
+  arrival times, or an exact fare. Name airlines as "commonly serve this route"
+  and give approximate durations and fare ranges.
+- Label prices, passes and hotel rates as estimates to confirm before booking.
+- Every total must equal the sum of the rows above it. When rows are ranges, add
+  the low ends and the high ends separately.
+- Each night has one hotel, in the city where that day ends. Hotel nights must
+  match the trip length and the route.
+- A day must be possible in order: no activity before the traveler arrives.
+"""
 
 
 def _truncate(text, max_chars: int = 600) -> str:
@@ -299,9 +317,8 @@ Generate:
 6. Peak season pricing warning
 7. Booking advice
 
-Return concise travel guidance. Airlines, durations, and fares are not live data,
-so label them as approximate and tell the traveler to confirm before booking.
-"""
+Return concise travel guidance.
+{rules}"""
 
 AIRPORT_DATA_UNAVAILABLE = (
     "Live airport data is unavailable. Use general knowledge instead."
@@ -341,7 +358,9 @@ def flight_agent(state: TravelState):
         airport_data = AIRPORT_DATA_UNAVAILABLE
 
     try:
-        prompt = FLIGHT_AGENT_PROMPT.format(query=query, airport_data=airport_data)
+        prompt = FLIGHT_AGENT_PROMPT.format(
+            query=query, airport_data=airport_data, rules=_planning_rules()
+        )
 
         response = invoke_llm(
             [
@@ -488,8 +507,7 @@ Return:
 3. Money-saving suggestions
 4. Overall feasibility
 
-If exact live prices are unavailable, clearly label estimates as approximate.
-"""
+{_planning_rules()}"""
 
     response = invoke_llm(
         [
@@ -549,7 +567,7 @@ Budget Results:
 
 Make the itinerary practical, budget-aware, and easy to follow.
 Create a clear draft that is ready for human review.
-"""
+{_planning_rules()}"""
 
     response = invoke_llm(
         [
@@ -656,7 +674,8 @@ Important:
 - If flights are included, mention that ticket prices are estimates, not live fares.
 - Do not invent details for a section that has no data.
 - Keep the response useful for real travel planning.
-"""
+- Correct anything in the draft that breaks the accuracy rules.
+{_planning_rules()}"""
 
     response = invoke_llm(
         [

@@ -1,5 +1,7 @@
 """Workflow tests for routing, review, and persistence."""
 
+from datetime import date
+
 import psycopg
 import pytest
 
@@ -38,6 +40,17 @@ def test_final_answer_skips_sections_for_agents_that_did_not_run(llm):
 
     assert "Estimated Budget" in llm.prompts[-1]
     assert "Hotel Suggestions" not in llm.prompts[-1]
+
+
+def test_prompts_include_the_date_and_forbid_invented_flights(llm):
+    llm.agents = '["budget_agent"]'
+    draft = backend.run_travel_agent("Trip to Goa")
+    backend.resume_travel_agent(draft["thread_id"], True)
+
+    # Budget, itinerary and final answer
+    for prompt in llm.prompts[-3:]:
+        assert f"{date.today():%d %B %Y}" in prompt
+        assert "Never give flight numbers" in prompt
 
 
 def test_specialists_look_up_the_trip_places(llm, monkeypatch):
