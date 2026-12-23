@@ -113,8 +113,10 @@ Accuracy rules:
 - Label prices, passes and hotel rates as estimates to confirm before booking.
 - Every total must equal the sum of the rows above it. When rows are ranges, add
   the low ends and the high ends separately.
-- Each night has one hotel, in the city where that day ends. Hotel nights must
-  match the trip length and the route.
+- Each night has one hotel, in the city where that day ends. A trip of N
+  days that flies home on the last day has N-1 hotel nights.
+- Multiply per-person prices by the number of travelers, and say what each cost
+  covers.
 - A day must be possible in order: no activity before the traveler arrives.
 """
 
