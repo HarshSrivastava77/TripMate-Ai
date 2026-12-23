@@ -34,6 +34,19 @@ def test_revision_returns_a_new_draft_for_review(llm):
     assert final["approved"] is True
 
 
+def test_questions_get_a_direct_answer_without_a_plan(llm):
+    llm.request_type = "question"
+    llm.agents = '["budget_agent", "itinerary_agent"]'
+
+    result = backend.run_travel_agent("How much is a hotel in Goa?")
+
+    assert result["requires_approval"] is False
+    assert result["selected_agents"] == ["budget_agent"]
+    assert result["itinerary"] == ""
+    assert result["answer"] == f"answer {len(llm.prompts)}"
+    assert "Answer only what was asked" in llm.prompts[-1]
+
+
 def test_final_answer_skips_sections_for_agents_that_did_not_run(llm):
     draft = backend.run_travel_agent("Can I afford Goa?")
     backend.resume_travel_agent(draft["thread_id"], True)

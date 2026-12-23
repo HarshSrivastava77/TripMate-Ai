@@ -29,6 +29,7 @@ class FakeLLM:
         self.limits = []
         self.allowed = "true"
         self.agents = '["budget_agent"]'
+        self.request_type = "plan"
 
     def __call__(self, messages, max_tokens=None):
         self.limits.append(max_tokens)
@@ -38,7 +39,8 @@ class FakeLLM:
             return AIMessage(f'{{"allowed": {self.allowed}, "reason": "Off topic"}}')
         if '"selected_agents"' in prompt:
             return AIMessage(
-                f'{{"selected_agents": {self.agents}, '
+                f'{{"request_type": "{self.request_type}", '
+                f'"selected_agents": {self.agents}, '
                 '"trip_constraints": {"origin": "Delhi", "destination": "Goa"}, '
                 '"reasoning": "test"}'
             )

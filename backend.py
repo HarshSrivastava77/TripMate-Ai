@@ -24,6 +24,7 @@ from mcp_client import (
     forecast_mcp_search,
     weather_mcp_search,
 )
+from totals import fix_totals
 
 # =========================
 # State - original fields kept, new control fields added
@@ -35,6 +36,7 @@ class TravelState(TypedDict, total=False):
     # Supervisor + guardrail state
     guardrail_allowed: bool
     guardrail_reason: str
+    request_type: str
     selected_agents: list[str]
     trip_constraints: dict[str, Any]
     supervisor_reasoning: str
@@ -120,6 +122,8 @@ Accuracy rules:
   days that flies home on the last day has N-1 hotel nights.
 - Multiply per-person prices by the number of travelers, and say what each cost
   covers.
+- Visa and entry rules change. Do not state them as facts; tell the traveler to
+  check the official embassy or immigration website before booking.
 - A day must be possible in order: no activity before the traveler arrives.
 """
 
@@ -225,10 +229,16 @@ Available agents:
 - hotel_agent: hotels, accommodation, neighborhoods, or places to stay
 - weather_agent: weather, climate, season, forecast, or packing advice
 - budget_agent: cost, affordability, price limits, or budget feasibility
-- itinerary_agent: creates the integrated travel plan and must always be included
+- itinerary_agent: creates the integrated travel plan
+
+Set request_type to "plan" when the user wants a trip, itinerary or schedule planned.
+Set it to "question" when the user only wants information, such as which airlines fly
+a route, what the weather is like, or where to stay. For a question, do not include
+itinerary_agent, and include budget_agent only if the user asks about cost.
 
 Return strict JSON only using this schema:
 {{
+  "request_type": "plan",
   "selected_agents": ["flight_agent", "hotel_agent", "weather_agent", "budget_agent", "itinerary_agent"],
   "trip_constraints": {{
     "destination": "",
@@ -257,8 +267,14 @@ User request:
             if name in requested_agents and name in KNOWN_AGENTS
         ]
 
-        # The itinerary agent integrates whichever specialist results were selected.
-        if "itinerary_agent" not in selected_agents:
+        # Questions get a direct answer. Plans always go through the itinerary
+        # agent, which combines the specialist results.
+        request_type = "question" if parsed.get("request_type") == "question" else "plan"
+        if request_type == "question":
+            selected_agents = [
+                name for name in selected_agents if name != "itinerary_agent"
+            ]
+        elif "itinerary_agent" not in selected_agents:
             selected_agents.append("itinerary_agent")
 
         constraints = _empty_constraints()
@@ -271,6 +287,7 @@ User request:
     except Exception as exc:
         print(f"Supervisor fallback used: {redact(exc)}")
         # Original workflow behavior is preserved as the fallback.
+        request_type = "plan"
         selected_agents = AGENT_ORDER.copy()
         constraints = _empty_constraints()
         reasoning = (
@@ -281,6 +298,7 @@ User request:
     return {
         "guardrail_allowed": True,
         "guardrail_reason": guardrail_reason,
+        "request_type": request_type,
         "selected_agents": selected_agents,
         "trip_constraints": constraints,
         "supervisor_reasoning": reasoning,
@@ -590,7 +608,7 @@ and stay under 700 words.
     )
 
     return {
-        "itinerary": response.content,
+        "itinerary": fix_totals(response.content),
         "approval_request": approval_request,
         "messages": [AIMessage(content="Draft itinerary created for human review.")],
         "llm_calls": state.get("llm_calls", 0) + 1,
@@ -682,7 +700,8 @@ Important:
 - If flights are included, mention that ticket prices are estimates, not live fares.
 - Do not invent details for a section that has no data.
 - Keep the response useful for real travel planning, and under 700 words.
-- Correct anything in the draft that breaks the accuracy rules.
+- Keep the amounts from the draft, and correct anything else that breaks the
+  accuracy rules.
 {_planning_rules()}"""
 
     response = invoke_llm(
@@ -695,9 +714,51 @@ Important:
         max_tokens=PLAN_MAX_TOKENS,
     )
 
+    answer = fix_totals(response.content)
     return {
-        "final_response": response.content,
-        "messages": [response],
+        "final_response": answer,
+        "messages": [AIMessage(content=answer)],
+        "llm_calls": state.get("llm_calls", 0) + 1,
+    }
+
+
+# =========================
+# Answer Agent - replies to questions that do not need a full plan
+# =========================
+def answer_agent(state: TravelState):
+    prompt = f"""
+Answer the user's travel question directly.
+
+Question:
+{state['user_query']}
+
+Flights:
+{_truncate(state.get('flight_results', ''), max_chars=3000)}
+
+Hotels:
+{_truncate(state.get('hotel_results', ''), max_chars=3000)}
+
+Weather:
+{_truncate(state.get('weather_results', ''), max_chars=3000)}
+
+Budget:
+{_truncate(state.get('budget_results', ''), max_chars=3000)}
+
+Answer only what was asked, in under 200 words, starting with the answer itself.
+Do not add an itinerary, a budget or other topics the user did not ask about.
+{_planning_rules()}"""
+
+    response = invoke_llm(
+        [
+            SystemMessage(content="You are a concise travel assistant."),
+            HumanMessage(content=prompt),
+        ]
+    )
+    answer = fix_totals(response.content)
+
+    return {
+        "final_response": answer,
+        "messages": [AIMessage(content=answer)],
         "llm_calls": state.get("llm_calls", 0) + 1,
     }
 
@@ -712,7 +773,14 @@ ROUTE_MAP = {
     "weather_agent": "weather_agent",
     "budget_agent": "budget_agent",
     "itinerary_agent": "itinerary_agent",
+    "answer_agent": "answer_agent",
 }
+
+
+def _last_step(state: TravelState) -> str:
+    """The step that follows the specialists."""
+    is_question = state.get("request_type") == "question"
+    return "answer_agent" if is_question else "itinerary_agent"
 
 
 def _selected_agents(state: TravelState) -> list[str]:
@@ -725,7 +793,7 @@ def route_from_supervisor(state: TravelState) -> str:
         return "guardrail_blocked"
 
     selected = _selected_agents(state)
-    return selected[0] if selected else "itinerary_agent"
+    return selected[0] if selected else _last_step(state)
 
 
 def route_after_review(state: TravelState) -> str:
@@ -742,7 +810,7 @@ def route_after_agent(current_agent: str):
             if next_agent in selected:
                 return next_agent
 
-        return "itinerary_agent"
+        return _last_step(state)
 
     return route
 
@@ -759,6 +827,7 @@ graph.add_node("hotel_agent", hotel_agent)
 graph.add_node("weather_agent", weather_agent)
 graph.add_node("budget_agent", budget_agent)
 graph.add_node("itinerary_agent", itinerary_agent)
+graph.add_node("answer_agent", answer_agent)
 graph.add_node("human_approval", human_approval_agent)
 graph.add_node("final_agent", final_agent)
 
@@ -785,6 +854,7 @@ graph.add_conditional_edges(
     {"final_agent": "final_agent", "itinerary_agent": "itinerary_agent"},
 )
 graph.add_edge("final_agent", END)
+graph.add_edge("answer_agent", END)
 graph.add_edge("guardrail_blocked", END)
 
 # =========================
@@ -859,6 +929,7 @@ def _serialize_result(
             if interrupt_payload
             else result.get("itinerary", "")
         ),
+        "request_type": result.get("request_type", "plan"),
         "selected_agents": result.get("selected_agents", []),
         "trip_constraints": result.get("trip_constraints", {}),
         "supervisor_reasoning": result.get("supervisor_reasoning", ""),
@@ -883,6 +954,7 @@ def run_travel_agent(user_input: str, thread_id: str | None = None):
             "user_query": user_input,
             "guardrail_allowed": True,
             "guardrail_reason": "",
+            "request_type": "plan",
             "selected_agents": [],
             "trip_constraints": _empty_constraints(),
             "supervisor_reasoning": "",
