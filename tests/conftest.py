@@ -26,10 +26,12 @@ class FakeLLM:
 
     def __init__(self):
         self.prompts = []
+        self.limits = []
         self.allowed = "true"
         self.agents = '["budget_agent"]'
 
-    def __call__(self, messages):
+    def __call__(self, messages, max_tokens=None):
+        self.limits.append(max_tokens)
         prompt = messages if isinstance(messages, str) else messages[-1].content
         self.prompts.append(prompt)
         if '"allowed"' in prompt:

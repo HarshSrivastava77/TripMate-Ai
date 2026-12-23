@@ -127,10 +127,16 @@ MODEL_NAME = "openai/gpt-oss-120b"
 # helps avoid hitting that limit.
 _MAX_TOKENS = 1200
 
+# The itinerary and the final plan are much longer than the other answers. The
+# model's reasoning counts towards the limit too, so 1,200 cut plans short.
+PLAN_MAX_TOKENS = 2800
+
 _primary_llm = ChatGroq(
     model=MODEL_NAME,
     api_key=GROQ_API_KEY,
     max_tokens=_MAX_TOKENS,
+    reasoning_effort="low",
+    max_retries=4,
 )
 
 _fallback_llm = (
@@ -138,6 +144,8 @@ _fallback_llm = (
         model=MODEL_NAME,
         api_key=GROQ_API_KEY_FALLBACK,
         max_tokens=_MAX_TOKENS,
+        reasoning_effort="low",
+        max_retries=4,
     )
     if GROQ_API_KEY_FALLBACK
     else None
@@ -149,7 +157,7 @@ _fallback_llm = (
 llm = _primary_llm
 
 
-def invoke_llm(messages):
+def invoke_llm(messages, max_tokens=_MAX_TOKENS):
     """
     Call the LLM using GROQ_API_KEY. If that call fails for any reason
     (rate limit, invalid/expired key, etc.) and GROQ_API_KEY_FALLBACK is
@@ -157,7 +165,7 @@ def invoke_llm(messages):
     raising the error.
     """
     try:
-        return _primary_llm.invoke(messages)
+        return _primary_llm.invoke(messages, max_tokens=max_tokens)
     except Exception as exc:
         if _fallback_llm is None:
             raise
@@ -166,4 +174,4 @@ def invoke_llm(messages):
             f"GROQ_API_KEY call failed ({type(exc).__name__}: {redact(exc)}). "
             "Retrying once with GROQ_API_KEY_FALLBACK..."
         )
-        return _fallback_llm.invoke(messages)
+        return _fallback_llm.invoke(messages, max_tokens=max_tokens)

@@ -16,7 +16,7 @@ from langchain_core.messages import (
     SystemMessage,
 )
 
-from config import get_database_url, invoke_llm, redact
+from config import PLAN_MAX_TOKENS, get_database_url, invoke_llm, redact
 from mcp_client import (
     tavily_mcp_search,
     aviation_mcp_call,
@@ -98,7 +98,7 @@ def _json_from_llm(text: str) -> dict[str, Any]:
 
 # The itinerary is the main deliverable, so later prompts get (nearly) all of it.
 # Cutting it to the default length would drop the last days of longer trips.
-ITINERARY_CONTEXT_CHARS = 5000
+ITINERARY_CONTEXT_CHARS = 9000
 
 
 def _planning_rules() -> str:
@@ -109,6 +109,7 @@ Accuracy rules:
 - You have no live flight schedules. Never give flight numbers, departure or
   arrival times, or an exact fare. Name airlines as "commonly serve this route"
   and give approximate durations and fare ranges.
+- Do not name airlines that have closed, such as Go First, Vistara or Jet Airways.
 - Label prices, passes and hotel rates as estimates to confirm before booking.
 - Every total must equal the sum of the rows above it. When rows are ranges, add
   the low ends and the high ends separately.
@@ -566,14 +567,16 @@ Budget Results:
 {_truncate(state.get('budget_results', ''))}
 
 Make the itinerary practical, budget-aware, and easy to follow.
-Create a clear draft that is ready for human review.
+Create a clear draft that is ready for human review. Cover every day of the trip
+and stay under 700 words.
 {_planning_rules()}"""
 
     response = invoke_llm(
         [
             SystemMessage(content="You are an expert travel planner."),
             HumanMessage(content=prompt),
-        ]
+        ],
+        max_tokens=PLAN_MAX_TOKENS,
     )
 
     approval_request = (
@@ -673,7 +676,7 @@ Important:
 - Be clear and practical.
 - If flights are included, mention that ticket prices are estimates, not live fares.
 - Do not invent details for a section that has no data.
-- Keep the response useful for real travel planning.
+- Keep the response useful for real travel planning, and under 700 words.
 - Correct anything in the draft that breaks the accuracy rules.
 {_planning_rules()}"""
 
@@ -683,7 +686,8 @@ Important:
                 content="You are a professional AI travel booking assistant."
             ),
             HumanMessage(content=final_prompt),
-        ]
+        ],
+        max_tokens=PLAN_MAX_TOKENS,
     )
 
     return {

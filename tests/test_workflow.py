@@ -42,6 +42,15 @@ def test_final_answer_skips_sections_for_agents_that_did_not_run(llm):
     assert "Hotel Suggestions" not in llm.prompts[-1]
 
 
+def test_long_plans_get_a_higher_answer_limit(llm):
+    draft = backend.run_travel_agent("Trip to Goa")
+    backend.resume_travel_agent(draft["thread_id"], True)
+
+    # The itinerary and the final plan, but not the short specialist answers
+    assert llm.limits[-2:] == [config.PLAN_MAX_TOKENS] * 2
+    assert llm.limits[-3] is None
+
+
 def test_prompts_include_the_date_and_forbid_invented_flights(llm):
     llm.agents = '["budget_agent"]'
     draft = backend.run_travel_agent("Trip to Goa")
