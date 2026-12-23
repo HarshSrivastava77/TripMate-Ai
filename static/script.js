@@ -273,7 +273,10 @@ function downloadPDF() {
     html2canvas: {
       scale: 2,
       useCORS: true,
-      backgroundColor: "#ffffff"
+      backgroundColor: "#ffffff",
+      // Without this, the page's scroll position shifts the plan down in the PDF
+      scrollX: 0,
+      scrollY: 0
     },
     jsPDF: {
       unit: "in",
@@ -281,7 +284,9 @@ function downloadPDF() {
       orientation: "portrait"
     },
     pagebreak: {
-      mode: ["avoid-all", "css", "legacy"]
+      mode: ["css", "legacy"],
+      // Move these to the next page instead of cutting through them
+      avoid: ["tr", "li", "p", "h1", "h2", "h3", "h4"]
     }
   };
 
