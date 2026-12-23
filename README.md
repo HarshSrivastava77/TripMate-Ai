@@ -1,169 +1,230 @@
-# TripMate AI — Multi-Agent Travel Planner
+<h1 align="center">✈️ TripMate AI</h1>
 
-TripMate AI is a multi-agent travel-planning system built with **LangGraph** and **MCP** (Model Context Protocol). A Supervisor agent routes each request to the right specialists, an input Guardrail filters out invalid requests, and a Human-in-the-Loop (HITL) step lets you review and approve the draft itinerary before the final plan is generated. A FastAPI backend serves a web UI for the whole flow.
+<p align="center">
+  <strong>A team of AI agents that plans your trip, and lets you approve it before it's final.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/HarshSrivastava77/TripMate-Ai/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/HarshSrivastava77/TripMate-Ai/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.11--3.13-3776AB?logo=python&logoColor=white">
+  <img alt="LangGraph" src="https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C">
+  <img alt="MCP" src="https://img.shields.io/badge/Tools-MCP-6E56CF">
+  <img alt="FastAPI" src="https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white">
+  <img alt="License" src="https://img.shields.io/badge/License-Apache--2.0-green">
+</p>
+
+<p align="center">
+  <a href="https://tripmate-ai-17hy.onrender.com"><strong>🚀 Try the live demo</strong></a>
+  <br>
+  <sub>Free hosting: the first load can take about a minute, and a plan can take a few minutes.</sub>
+</p>
+
+![TripMate AI home page with a Goa trip request](assets/screenshot.png)
+
+Describe a trip in one sentence. A supervisor agent decides which specialists are
+needed, they gather the details, and you review the draft: approve it, or send it
+back with feedback until you're happy.
+
+**Try asking:**
+
+- `Plan a 3-day Goa trip from Delhi for 2 people under ₹40,000 with budget hotels.`
+- `Which airlines fly from Delhi to Singapore, and how long does it take?` (routes to fewer agents)
+- `Write me a poem about cats.` (blocked by the guardrail)
 
 ## Features
 
-- **Supervisor-driven routing** — dynamically selects which specialist agents a request actually needs (flight, hotel, weather, budget)
-- **Input guardrails** — blocks off-topic or harmful requests before any specialist runs
-- **Human-in-the-loop approval** — approve the draft itinerary or send it back with feedback, as many times as needed
-- **Live data via MCP** — airport data (AviationStack), hotel search (Tavily), weather (OpenWeather), each wired up as an MCP server/tool
-- **Resilient by design** — automatic fallback API keys per service, database reconnects, and token-usage trimming to stay within LLM rate limits
-- **Persistent conversations** — LangGraph's Postgres checkpointer keeps each planning thread resumable
+- **Supervisor routing**: runs only the specialists a request needs (flight, hotel, weather, budget)
+- **Input guardrail**: stops off-topic or harmful requests before any specialist runs
+- **Human in the loop**: approve the draft, or request changes as many times as you like
+- **Tools over MCP**: hotel search (Tavily), weather (a custom OpenWeather server) and airport data (AviationStack)
+- **Keeps going when something fails**: optional fallback API keys, retries and automatic database reconnects
+- **Saved conversations**: LangGraph stores each planning thread in PostgreSQL
 
 ## How it works
 
 ```mermaid
 flowchart TD
-    A[User Request] --> B{Guardrail Check}
-    B -- Blocked --> C[Guardrail Response]
-    B -- Allowed --> D[Supervisor Agent]
-    D --> E[Flight Agent]
-    D --> F[Hotel Agent]
-    D --> G[Weather Agent]
-    D --> H[Budget Agent]
-    E --> I[Itinerary Agent]
-    F --> I
-    G --> I
-    H --> I
-    I --> J{Human Review}
-    J -- Request Revision --> I
-    J -- Approve --> K[Final Response Agent]
-    K --> L[Final Plan Shown to User]
+    A([Your request]) --> S["Supervisor<br/>guardrail check + routing"]
+    S -- Off-topic --> X([Polite refusal])
+    S -- Travel request --> SP
+    subgraph SP["Specialists: only the selected ones, one after another"]
+        direction LR
+        F[✈️ Flight] --> H[🏨 Hotel] --> W[🌦️ Weather] --> B[💰 Budget]
+    end
+    SP --> I[🗓️ Itinerary agent]
+    I --> R{Your review}
+    R -- Request changes --> I
+    R -- Approve --> Z[Final response agent]
+    Z --> O([Final plan])
 ```
 
-The Supervisor decides which of the four specialist agents a given request needs (a "flights only" request skips the hotel/weather/budget agents entirely). All selected agents feed into the Itinerary Agent, which drafts a plan and pauses for human review. Approving generates the polished final response; requesting a revision loops back to redraft the itinerary with your feedback applied.
+The graph pauses at your review and saves its state in PostgreSQL. Your decision
+resumes the same thread: approval writes the final plan, and feedback goes back to
+the itinerary agent, which revises the draft and asks you again.
 
 ## Tech stack
 
-- **Backend**: FastAPI, Uvicorn
-- **Agent orchestration**: LangGraph
-- **LLM**: `openai/gpt-oss-120b` via Groq
-- **Tool access**: MCP (Model Context Protocol) — Tavily, AviationStack, a custom OpenWeather MCP server
-- **Persistence**: PostgreSQL (LangGraph checkpointer)
-- **Frontend**: Jinja2-rendered HTML, vanilla JS, CSS
-
-## Project structure
-
-| File | Purpose |
+| Layer | Technology |
 |---|---|
-| `app.py` | FastAPI app, routes, static file serving |
-| `backend.py` | LangGraph state machine: supervisor, guardrail, specialist agents, HITL |
-| `config.py` | Environment variables, SSL setup, shared LLM client with fallback-key retry |
-| `mcp_client.py` | MCP client setup and helper functions (Tavily, AviationStack, weather) |
-| `custom_weather_mcp_server.py` | Local MCP server wrapping the OpenWeather API |
-| `templates/`, `static/` | Frontend UI (HTML, JS, CSS) |
-| `tests/` | Workflow and API tests |
-| `Dockerfile` | Container build for deployment |
-| `demo.excalidraw` | Architecture sketches of each build stage (open at [excalidraw.com](https://excalidraw.com)) |
+| Agent workflow | LangGraph |
+| Language model | `openai/gpt-oss-120b` on Groq |
+| Tools | Model Context Protocol (MCP): Tavily, AviationStack, custom OpenWeather server |
+| Backend | FastAPI, Uvicorn |
+| Persistence | PostgreSQL (LangGraph checkpointer) |
+| Frontend | Jinja2, vanilla JavaScript, CSS |
+| Delivery | Docker, GitHub Actions, Render |
 
-## Prerequisites
+## Run it locally
 
-- Python 3.11–3.13 (some pinned packages have no builds for newer versions)
-- Git
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) (provides `uvx`, needed for the AviationStack MCP server; it fetches Python 3.13 for that server if you do not have it)
-- A PostgreSQL database (any free tier works — e.g. [Neon](https://neon.tech))
-- Free API keys: [Groq](https://console.groq.com), [Tavily](https://tavily.com), [AviationStack](https://aviationstack.com), [OpenWeather](https://openweathermap.org/api)
+### 1. What you need
 
-## Setup
+- **Python 3.11, 3.12 or 3.13.** Some pinned packages have no builds for newer versions.
+- **[uv](https://docs.astral.sh/uv/getting-started/installation/)**, which provides `uvx` to start the AviationStack server.
+- **A PostgreSQL database.** A free [Neon](https://neon.tech) database works.
+- **Free API keys** for [Groq](https://console.groq.com), [Tavily](https://tavily.com), [AviationStack](https://aviationstack.com) and [OpenWeather](https://openweathermap.org/api).
+
+### 2. Install
+
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/HarshSrivastava77/TripMate-Ai.git
+cd TripMate-Ai
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+**macOS / Linux**
 
 ```bash
 git clone https://github.com/HarshSrivastava77/TripMate-Ai.git
 cd TripMate-Ai
-
-python -m venv .venv
-
-# Windows:
-.venv\Scripts\Activate.ps1
-
-# Mac/Linux:
+python3.12 -m venv .venv
 source .venv/bin/activate
-
 pip install -r requirements.txt
-
 cp .env.example .env
-
-# Fill in your API keys and DATABASE_URL in .env
-
-python app.py
 ```
 
-Visit `http://127.0.0.1:8000`.
-
-## Configuration
-
-All configuration lives in `.env` — see `.env.example` for the full template. Never commit your real `.env` (it's already in `.gitignore`).
-
-**Required:**
+### 3. Add your keys to `.env`
 
 | Variable | Used for |
 |---|---|
-| `GROQ_API_KEY` | All LLM calls |
-| `DATABASE_URL` | Postgres checkpointer (conversation state) |
+| `GROQ_API_KEY` | Every language model call |
+| `DATABASE_URL` | Saved conversations; the full `postgresql://...` string, without quotes |
 | `TAVILY_API_KEY` | Hotel search |
-| `AVIATION_STACK_API_KEY` | Flight/airport data |
-| `OPENWEATHER_API_KEY` | Weather data |
+| `AVIATION_STACK_API_KEY` | Airport data |
+| `OPENWEATHER_API_KEY` | Current weather and forecast |
 
-**Optional fallback keys:** each service above also accepts a `*_FALLBACK` variant (e.g. `GROQ_API_KEY_FALLBACK`). If a primary key fails — rate limit, invalid key, etc. — the app automatically retries once with the fallback key before giving up. Leave any blank and that service just behaves as if it didn't exist (one key, no retry).
+**Optional:** each API key also has a `_FALLBACK` version, such as
+`GROQ_API_KEY_FALLBACK`. If a call with the main key fails, the app tries once more
+with the fallback. `PORT` changes the port (default `8000`).
 
-> Groq's free tier caps tokens-per-minute per request, and AviationStack's free plan doesn't include airport/airline list endpoints (the app falls back to the model's general knowledge for flights in that case). Both are expected on free accounts.
+`.env` is ignored by Git. Never commit it.
 
-## API Endpoints
+### 4. Start
 
-- `POST /api/travel` — start or resume a travel-planning thread
+```bash
+python app.py
+```
 
-  ```json
-  {
-    "message": "<user prompt>",
-    "thread_id": "optional-thread-id"
-  }
-  ```
+Open <http://127.0.0.1:8000>.
 
-- `POST /api/travel/approve` — approve or request revisions on a draft
-
-  ```json
-  {
-    "thread_id": "<id>",
-    "approved": true,
-    "feedback": "optional"
-  }
-  ```
-
-- `GET /health` — health check (confirms the app is running; it does not test the API keys)
-
-## Deployment
+### Or use Docker
 
 ```bash
 docker build -t tripmate-ai .
 docker run -p 8000:8000 --env-file .env tripmate-ai
 ```
 
-The container listens on `PORT` (default `8000`), so it also runs on hosts such as
-Render: create a Docker web service from this repository and add the variables from
-`.env.example`. Anyone with the link can spend your API quota, so share it carefully.
+## API
 
-## Development notes
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/travel` | Create a draft plan |
+| `POST` | `/api/travel/approve` | Approve the draft or request changes |
+| `GET` | `/health` | Confirm the app is running (does not test the API keys) |
 
-- Blocking agent calls run in a FastAPI threadpool (`run_in_threadpool`) rather than the main event loop, so async MCP calls made from inside synchronous agent functions work cleanly.
-- MCP tool results are normalized to plain text right where they're fetched, so every agent and prompt downstream can treat them as ordinary strings.
-- Run the tests with a local Postgres; the LLM and MCP servers are faked, so no API keys are needed:
+**Create a draft.** `thread_id` is optional:
 
-  ```bash
-  pip install -r requirements-dev.txt
-  docker run -d --name tripmate-test-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
-  pytest
-  ```
+```json
+{ "message": "Plan a 3-day Goa trip from Delhi for 2 people" }
+```
 
-  Set `TEST_DATABASE_URL` to use a different database. Do not point it at a shared one: a test drops its open connections.
+**The response** includes the draft and the `thread_id` you need for the next call
+(shortened here):
+
+```json
+{
+  "success": true,
+  "thread_id": "user_...",
+  "requires_approval": true,
+  "answer": "...",
+  "selected_agents": ["flight_agent", "hotel_agent", "budget_agent"]
+}
+```
+
+**Review it.** `feedback` is required when `approved` is `false`, and the response is
+then a new draft to review:
+
+```json
+{ "thread_id": "user_...", "approved": false, "feedback": "Make it cheaper" }
+```
+
+## Tests
+
+The language model and MCP servers are faked, so you don't need any API keys, only a
+local PostgreSQL:
+
+```bash
+pip install -r requirements-dev.txt
+docker run -d --name tripmate-test-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16
+ruff check .
+pytest
+```
+
+Set `TEST_DATABASE_URL` to use another database, but never a shared one: a test closes
+its open connections. GitHub Actions runs the same checks on every push.
+
+## Deploy to Render
+
+1. Create a **Web Service** from this repository and choose **Docker**.
+2. Add the variables from step 3 above.
+3. Deploy, then open `/health` on your new link.
+
+There is no login, so anyone with the link can use up your API quota.
+
+## Limitations
+
+- **Flights are guidance, not live results.** The app has no live schedules or fares, and
+  AviationStack's free plan excludes the airport lookup, so flight advice then comes from
+  the model's general knowledge.
+- **Prices are estimates.** AI can make mistakes. Confirm everything before you book.
+- **Free tiers have limits.** Groq limits tokens per minute, so a plan can take a few
+  minutes or ask you to try again.
+
+## Project structure
+
+| Path | Purpose |
+|---|---|
+| `app.py` | FastAPI routes and web page |
+| `backend.py` | LangGraph workflow: supervisor, specialists, review and final plan |
+| `config.py` | Settings, language model client and fallback keys |
+| `mcp_client.py` | Connections to the MCP servers |
+| `custom_weather_mcp_server.py` | MCP server for the OpenWeather API |
+| `templates/`, `static/` | Web interface |
+| `tests/` | Workflow and API tests |
+| `demo.excalidraw` | Design sketches (open at [excalidraw.com](https://excalidraw.com)) |
 
 ## Contributing
 
-Issues and pull requests are welcome — bug fixes, documentation improvements, or new agent/adapter examples.
+Issues and pull requests are welcome.
 
 ## License
 
-Apache-2.0 — see [`LICENSE`](./LICENSE).
+[Apache License 2.0](LICENSE)
 
 ## Author
 
-**Harsh Srivastava** — [@HarshSrivastava77](https://github.com/HarshSrivastava77)
+**Harsh Srivastava** · [@HarshSrivastava77](https://github.com/HarshSrivastava77)
