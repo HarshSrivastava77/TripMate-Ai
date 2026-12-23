@@ -250,6 +250,41 @@ function copyResult() {
     });
 }
 
+// Add space before anything that would be cut by a page edge. A heading moves
+// together with what follows it, and a table header with its first row.
+function addPageBreaks(container, pageHeight) {
+  const blocks = [...container.querySelectorAll("h1, h2, h3, h4, p, li, tr, hr")]
+    .filter((block) => block.offsetHeight > 0);
+  const top = container.getBoundingClientRect().top;
+  const keepWithNext = (block) => /^H[1-4]$/.test(block.tagName) ||
+    (block.tagName === "TR" && block.querySelector("th"));
+
+  for (let index = 0; index < blocks.length; index += 1) {
+    const first = blocks[index];
+    while (keepWithNext(blocks[index]) && index < blocks.length - 1) {
+      index += 1;
+    }
+
+    const start = first.getBoundingClientRect().top - top;
+    const end = blocks[index].getBoundingClientRect().bottom - top;
+    const pageEnd = (Math.floor(start / pageHeight) + 1) * pageHeight;
+
+    if (end <= pageEnd || end - start > pageHeight) {
+      continue;
+    }
+
+    // Push the whole table when its header moves, otherwise only this row.
+    const isRow = first.tagName === "TR";
+    const target = isRow && first.querySelector("th") ? first.closest("table") : first;
+    const spacer = document.createElement(target.tagName === "TR" ? "tr" : "div");
+    spacer.style.height = `${pageEnd - start}px`;
+    if (target.tagName === "TR") {
+      spacer.innerHTML = '<td colspan="100" style="border:0;padding:0"></td>';
+    }
+    target.before(spacer);
+  }
+}
+
 function downloadPDF() {
   const pdfContent = document.getElementById("pdfContent");
 
@@ -283,16 +318,25 @@ function downloadPDF() {
       format: "a4",
       orientation: "portrait"
     },
-    pagebreak: {
-      mode: ["css", "legacy"],
-      // Move these to the next page instead of cutting through them
-      avoid: ["tr", "li", "p", "h1", "h2", "h3", "h4"]
-    }
+    // addPageBreaks() handles page breaks
+    pagebreak: { mode: [] }
   };
 
   html2pdf()
     .set(options)
     .from(pdfContent)
+    .toContainer()
+    .get("container")
+    .then(function (container) {
+      const content = container.querySelector(".pdf-content");
+      // Bottom spacing alone could otherwise create an empty last page.
+      content.style.paddingBottom = "0";
+      const lastBlock = content.querySelector(".result-box").lastElementChild;
+      if (lastBlock) {
+        lastBlock.style.marginBottom = "0";
+      }
+      addPageBreaks(container, this.prop.pageSize.inner.px.height);
+    })
     .save()
     .then(() => {
       downloadBtn.textContent = oldText;
