@@ -23,7 +23,8 @@
 
 Describe a trip in one sentence. A supervisor agent decides which specialists are
 needed, they gather the details, and you review the draft: approve it, or send it
-back with feedback until you're happy.
+back with feedback until you're happy. Ask a simple question instead, and you get a
+short answer.
 
 **Try asking:**
 
@@ -37,7 +38,8 @@ back with feedback until you're happy.
 - **Input guardrail**: stops off-topic or harmful requests before any specialist runs
 - **Human in the loop**: approve the draft, or request changes as many times as you like
 - **Direct answers**: simple questions get a short reply, without a plan or approval step
-- **Checked totals**: code recalculates budget totals instead of trusting the model's arithmetic
+- **Checked totals**: code adds up each budget table and corrects the model when it is wrong
+- **PDF download**: save the plan with clean page breaks
 - **Tools over MCP**: hotel search (Tavily), weather (a custom OpenWeather server) and airport data (AviationStack)
 - **Keeps going when something fails**: optional fallback API keys, retries and automatic database reconnects
 - **Saved conversations**: LangGraph stores each planning thread in PostgreSQL
@@ -64,6 +66,16 @@ flowchart TD
 The graph pauses at your review and saves its state in PostgreSQL. Your decision
 resumes the same thread: approval writes the final plan, and feedback goes back to
 the itinerary agent, which revises the draft and asks you again.
+
+### Design decisions
+
+- **Code does the arithmetic.** In testing, the model added up one budget about ₹40,000
+  too low. `totals.py` now recalculates the totals. When a table is unclear, for example
+  because it contains price ranges, it is left unchanged instead of guessed.
+- **A person approves every plan.** The model can get local details wrong, such as travel
+  times, so a draft only becomes final after a review.
+- **Questions skip the plan.** Asking which airlines fly a route should not produce a
+  five-day itinerary, so the supervisor separates questions from trip requests.
 
 ## Tech stack
 
@@ -145,30 +157,32 @@ docker run -p 8000:8000 --env-file .env tripmate-ai
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/travel` | Create a draft plan |
+| `POST` | `/api/travel` | Create a draft plan, or answer a question |
 | `POST` | `/api/travel/approve` | Approve the draft or request changes |
 | `GET` | `/health` | Confirm the app is running (does not test the API keys) |
 
-**Create a draft.** `thread_id` is optional:
+**Send a request.** `thread_id` is optional:
 
 ```json
 { "message": "Plan a 3-day Goa trip from Delhi for 2 people" }
 ```
 
-A simple question returns its answer straight away, with `requires_approval` set to `false`.
-
-**The response** includes the draft and the `thread_id` you need for the next call
-(shortened here):
+**The response** to a trip request includes the draft and the `thread_id` you need for
+the next call (shortened here):
 
 ```json
 {
   "success": true,
   "thread_id": "user_...",
+  "request_type": "plan",
   "requires_approval": true,
   "answer": "...",
-  "selected_agents": ["flight_agent", "hotel_agent", "budget_agent"]
+  "selected_agents": ["flight_agent", "hotel_agent", "budget_agent", "itinerary_agent"]
 }
 ```
+
+For a question, `request_type` is `question`, `requires_approval` is `false`, and
+`answer` is the finished reply.
 
 **Review it.** `feedback` is required when `approved` is `false`, and the response is
 then a new draft to review:
@@ -205,7 +219,8 @@ There is no login, so anyone with the link can use up your API quota.
 - **Flights are guidance, not live results.** The app has no live schedules or fares, and
   AviationStack's free plan excludes the airport lookup, so flight advice then comes from
   the model's general knowledge.
-- **Prices are estimates.** AI can make mistakes. Confirm everything before you book.
+- **Details can be wrong.** Prices are estimates, and the model sometimes gets travel
+  times, airlines or place facts wrong. Confirm everything before you book.
 - **Free tiers have limits.** Groq limits tokens per minute, so a plan can take a few
   minutes or ask you to try again.
 
@@ -214,13 +229,13 @@ There is no login, so anyone with the link can use up your API quota.
 | Path | Purpose |
 |---|---|
 | `app.py` | FastAPI routes and web page |
-| `backend.py` | LangGraph workflow: supervisor, specialists, review and final plan |
+| `backend.py` | LangGraph workflow: supervisor, specialists, answers, review and final plan |
 | `config.py` | Settings, language model client and fallback keys |
 | `mcp_client.py` | Connections to the MCP servers |
 | `totals.py` | Checks and corrects budget totals |
 | `custom_weather_mcp_server.py` | MCP server for the OpenWeather API |
 | `templates/`, `static/` | Web interface |
-| `tests/` | Workflow and API tests |
+| `tests/` | Workflow, API and budget total tests |
 | `demo.excalidraw` | Design sketches (open at [excalidraw.com](https://excalidraw.com)) |
 
 ## Contributing
