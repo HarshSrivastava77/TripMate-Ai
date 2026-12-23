@@ -83,7 +83,23 @@ function showWorkflow(data) {
   section.classList.remove("hidden");
 }
 
-function showResult(answer, threadId, isDraft = false) {
+function resultHeading(data) {
+  if (data.guardrail_allowed === false) {
+    return "Request Not Accepted";
+  }
+  if (data.request_type === "question") {
+    return "Your Travel Answer";
+  }
+  return data.requires_approval ? "Draft Travel Plan" : "Your Final AI Travel Plan";
+}
+
+function clearResults() {
+  latestAnswerMarkdown = "";
+  document.getElementById("workflowSection").classList.add("hidden");
+  document.getElementById("resultSection").classList.add("hidden");
+}
+
+function showResult(answer, data) {
   latestAnswerMarkdown = answer || "";
 
   const resultSection = document.getElementById("resultSection");
@@ -92,8 +108,13 @@ function showResult(answer, threadId, isDraft = false) {
   const resultTitle = document.getElementById("resultTitle");
 
   renderMarkdown(resultBox, latestAnswerMarkdown);
-  threadInfo.textContent = `Thread ID: ${threadId}`;
-  resultTitle.textContent = isDraft ? "Draft Travel Plan" : "Your Final AI Travel Plan";
+  threadInfo.textContent = `Thread ID: ${data.thread_id}`;
+  resultTitle.textContent = resultHeading(data);
+  // There is nothing to copy or download from a refusal
+  document.querySelector(".result-actions").classList.toggle(
+    "hidden",
+    data.guardrail_allowed === false
+  );
   resultSection.classList.remove("hidden");
 
   resultSection.scrollIntoView({
@@ -133,6 +154,7 @@ async function sendMessage() {
     return;
   }
 
+  clearResults();
   setLoading(true, "draft");
 
   try {
@@ -159,11 +181,11 @@ async function sendMessage() {
     showWorkflow(data);
 
     if (data.requires_approval) {
-      showResult(data.itinerary || data.answer, data.thread_id, true);
+      showResult(data.itinerary || data.answer, data);
       showApproval(data);
     } else {
       hideApproval();
-      showResult(data.answer, data.thread_id, false);
+      showResult(data.answer, data);
     }
   } catch (error) {
     showError(error.message);
@@ -215,10 +237,10 @@ async function submitApproval(approved) {
 
     // A revision returns a new draft that needs its own review.
     if (data.requires_approval) {
-      showResult(data.itinerary || data.answer, data.thread_id, true);
+      showResult(data.itinerary || data.answer, data);
       showApproval(data);
     } else {
-      showResult(data.answer, data.thread_id, false);
+      showResult(data.answer, data);
     }
   } catch (error) {
     showError(error.message);
@@ -335,6 +357,15 @@ function downloadPDF() {
       if (lastBlock) {
         lastBlock.style.marginBottom = "0";
       }
+      // Shrink wide tables, which would otherwise be cut off at the page edge.
+      content.querySelectorAll("table").forEach((table) => {
+        for (let size = 95; size >= 60 && table.offsetWidth > content.clientWidth - 56; size -= 5) {
+          table.style.fontSize = `${size}%`;
+        }
+        if (table.offsetWidth > content.clientWidth - 56) {
+          table.style.overflowWrap = "anywhere";
+        }
+      });
       addPageBreaks(container, this.prop.pageSize.inner.px.height);
     })
     .save()
