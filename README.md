@@ -28,7 +28,7 @@ back with feedback until you're happy.
 **Try asking:**
 
 - `Plan a 3-day Goa trip from Delhi for 2 people under ₹40,000 with budget hotels.`
-- `Which airlines fly from Delhi to Singapore, and how long does it take?` (routes to fewer agents)
+- `Which airlines fly from Delhi to Singapore, and how long does it take?` (a question, so it gets a short answer instead of a plan)
 - `Write me a poem about cats.` (blocked by the guardrail)
 
 ## Features
@@ -36,6 +36,8 @@ back with feedback until you're happy.
 - **Supervisor routing**: runs only the specialists a request needs (flight, hotel, weather, budget)
 - **Input guardrail**: stops off-topic or harmful requests before any specialist runs
 - **Human in the loop**: approve the draft, or request changes as many times as you like
+- **Direct answers**: simple questions get a short reply, without a plan or approval step
+- **Checked totals**: code recalculates budget totals instead of trusting the model's arithmetic
 - **Tools over MCP**: hotel search (Tavily), weather (a custom OpenWeather server) and airport data (AviationStack)
 - **Keeps going when something fails**: optional fallback API keys, retries and automatic database reconnects
 - **Saved conversations**: LangGraph stores each planning thread in PostgreSQL
@@ -51,7 +53,8 @@ flowchart TD
         direction LR
         F[✈️ Flight] --> H[🏨 Hotel] --> W[🌦️ Weather] --> B[💰 Budget]
     end
-    SP --> I[🗓️ Itinerary agent]
+    SP -- Question --> Q[Answer agent] --> Y([Short answer])
+    SP -- Trip plan --> I[🗓️ Itinerary agent]
     I --> R{Your review}
     R -- Request changes --> I
     R -- Approve --> Z[Final response agent]
@@ -152,6 +155,8 @@ docker run -p 8000:8000 --env-file .env tripmate-ai
 { "message": "Plan a 3-day Goa trip from Delhi for 2 people" }
 ```
 
+A simple question returns its answer straight away, with `requires_approval` set to `false`.
+
 **The response** includes the draft and the `thread_id` you need for the next call
 (shortened here):
 
@@ -212,6 +217,7 @@ There is no login, so anyone with the link can use up your API quota.
 | `backend.py` | LangGraph workflow: supervisor, specialists, review and final plan |
 | `config.py` | Settings, language model client and fallback keys |
 | `mcp_client.py` | Connections to the MCP servers |
+| `totals.py` | Checks and corrects budget totals |
 | `custom_weather_mcp_server.py` | MCP server for the OpenWeather API |
 | `templates/`, `static/` | Web interface |
 | `tests/` | Workflow and API tests |
